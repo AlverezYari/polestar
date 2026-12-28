@@ -833,7 +833,7 @@ GF.Part(function(GF)
 			lines[#lines + 1] = goal.alternatives == 1 and L["1 other nearby; the arrow button switches to it."]
 				or string.format(L["%d others nearby; the arrow button switches to the next."], goal.alternatives)
 		elseif type(goal.spots) == "number" and goal.spots > 1 then
-			lines[#lines + 1] = string.format(L["%d spawn spots; the arrow button (or a click on the arrow) moves to the next."], goal.spots)
+			lines[#lines + 1] = { more = true, left = string.format(L["%d spawn spots; the arrow button (or a click on the arrow) moves to the next."], goal.spots) }
 		end
 		-- The ids, for a report: Shift's.
 		local ids = {}
@@ -1260,6 +1260,7 @@ GF.Part(function(GF)
 		end
 		-- A recipe's or a material's own art where the client has it (GF.GoalIcon), the verb's glyph otherwise.
 		local art = not (done or skipped or goal.dismissed) and GF.GoalIcon(goal) or nil
+		r.psArt = art ~= nil
 		if art then
 			r.Icon:SetTexture(art)
 			r.Icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
@@ -1274,6 +1275,24 @@ GF.Part(function(GF)
 			else
 				-- Gold is the live goal's alone; a goal at rest is dim.
 				W.Color(r.Icon, done and "success" or (current and "accent" or "textDim"))
+			end
+		end
+	end
+
+	-- One goal looks picked, the one the arrow is on: its glyph is the gold one, like its bar. With the arrow on none
+	-- of the rows, the first open goal's.
+	function GF.GoldFollowsArrow()
+		local any = false
+		for i = 1, #rows do
+			local r = rows[i]
+			if r:IsShown() and r.Mark:IsShown() then any = true break end
+		end
+		for i = 1, #rows do
+			local r, goal = rows[i], rows[i].psGoal
+			if r:IsShown() and goal and not r.psAimed and not r.psArt and (goal.status == "active" or goal.status == "pending") then
+				local on = r.psCurrent
+				if any then on = r.Mark:IsShown() end
+				W.Color(r.Icon, on and "accent" or "textDim")
 			end
 		end
 	end
@@ -4090,6 +4109,7 @@ GF.Part(function(GF)
 		-- line that opens them with an Abandon button each (UI.ShowQuestRoom
 		-- "offroute"). Worked out when the step changes, not on every refill.
 		-- Off with the quest log notices (guideWindow.questLogNotices, #4112).
+		if GF.offRouteLine then GF.offRouteLine.psRoom = nil end
 		if GF.live and GF.On("leftOut") and GF.On("questLogNotices") and not mini then
 			if not sameFocus or model.offRoute == nil then
 				local P = ns.RoutePlan
@@ -4101,7 +4121,14 @@ GF.Part(function(GF)
 				GF.offRouteClosed = (off and #off >= GF.OFF_ROUTE_NUDGE) and #off or nil
 			end
 			if off and #off >= GF.OFF_ROUTE_NUDGE and #off > (GF.offRouteClosed or 0) then
-				local l = addLine("offRoute", "cross", "textMuted", string.format(L["%d quests aren't part of your route"], #off), nil, L["Clean up quest log (%d)"]:format(#off), false)
+				-- Its own line at the window's foot (GF.Layout), never among the step's goals: it is about the log.
+				local l = GF.offRouteLine
+				if not l then
+					l = cardLine("offRoute")
+					l:SetParent(body)
+					GF.offRouteLine = l
+				end
+				paintLine(l, "offRoute", "cross", "textMuted", string.format(L["%d quests aren't part of your route"], #off), nil, L["Clean up quest log (%d)"]:format(#off), false)
 				l.psRoom = off
 				l.Chevron:SetTexture(Theme.Media("chevron-right"))
 				if l.Close then l.Close:Show() end
@@ -4218,7 +4245,7 @@ GF.Part(function(GF)
 			area.items[i] = nil
 			i = i + 1
 		end
-		local shown = ns.Get("ui.showNotes") and GF.Shows("tip", compactKeeps("ui.compactTip")) or false
+		local shown = not GF.noNote and ns.Get("ui.showNotes") and GF.Shows("tip", compactKeeps("ui.compactTip")) or false
 		local note = shown and view.note or nil
 		-- A folded train step's "Needs level 10." is its row's to say (above), and nothing once trained.
 		if note and foldedTrain then note = note:gsub("^Needs level %d+%.%s*", "") end
@@ -4229,14 +4256,15 @@ GF.Part(function(GF)
 		if pic and not card.Tip.Image:SetTexture(pic.texture) then pic = nil end
 		if not pic then card.Tip.Image:SetTexture(nil) end
 		card.Tip.psImage = pic
-		-- The note in full; the layout shows its first line while the tip is folded (GuideFrameLayout).
+		-- The note in full; the layout shows its first line and its cautions while the tip is folded (GuideFrameLayout).
 		card.Tip.psNote = note
 		card.Tip.Text:SetText(note or (pic and L["Picture of this spot"]) or "")
 		card.Tip:SetShown(note ~= nil or pic ~= nil)
 		-- A profession guide's tip is always in full under its "i": no fold, no tooltip (the user, 2026-11-29).
 		card.Tip.psLine = E and E.GuideKind and E.GuideKind() == "profession" and true or nil
 		card.Tip.psNote = note
-		W.SetIcon(card.Tip.Toggle, card.Tip.psLine and "info" or tipOpen and "chevron-up" or "chevron-down")
+		W.SetIcon(card.Tip.Toggle, "info")
+		GF.GoldFollowsArrow()
 		return groups, focus
 	end
 
@@ -4414,6 +4442,7 @@ GF.Part(function(GF)
 				GF.ShowMark(r, r.psGoal.status ~= "done" and r.psGoal.status ~= "skipped" and isTarget(r.psGoal, t) and (minimal() or not person.Mark:IsShown()))
 			end
 		end
+		GF.GoldFollowsArrow()
 	end
 
 	-- The window's sizes as the skin and the player's settings make them now,
@@ -4819,7 +4848,7 @@ GF.Part(function(GF)
 		person:SetScript("OnLeave", personLeave)
 		person:SetScript("OnHide", personLeave)
 
-		-- The author's tip, one line until opened.
+		-- The author's tip in short, all of it on its card under the mouse.
 		local tip = CreateFrame("Button", nil, card)
 		W.Hover(tip, 0.6)
 		tip.Text = T(tip, "note", "textDim")
@@ -4835,19 +4864,28 @@ GF.Part(function(GF)
 		tip.Toggle:SetPoint("TOPLEFT", tip, "TOPLEFT", PAD - 2, -3)
 		tip:SetScript("OnClick", ns.Hook("click GuideFrame tip", function()
 			if tip.psLine then return end
+			-- The words are on its card: only a picture needs opening, or a tip that starts in full folding.
+			if not (tip.psImage or tipOpen or ns.Get("ui.notesOpen")) then return end
 			tipOpen = not tipOpen
 			W.HideTooltip(tip)
-			W.SetIcon(tip.Toggle, tipOpen and "chevron-up" or "chevron-down")
 			GF.Layout()
 		end))
 		tip:SetScript("OnEnter", function()
-			-- A folded note's whole text, without opening it.
-			if tip.psNote and not (tipOpen or tip.psLine) and W.ShortTips() then
-				W.Tooltip(tip, tooltipAnchor(), L["Guide note"], { tip.psNote, { hint = L["Click: keep it open"] } })
+			-- The whole note beside the window, like a goal's card; nothing in the window moves.
+			if tip.psNote and not (tipOpen or tip.psLine) then
+				local plain, careful = GF.SplitNote(tip.psNote)
+				local text = {}
+				if careful then text[1] = { careful, Theme.TipColor("warning") } end
+				if plain then text[#text + 1] = { plain, Theme.TipColor("text") } end
+				if tip.psImage then text[#text + 1] = { hint = L["Click: keep it open"] } end
+				W.Tooltip(tip, tooltipAnchor(), L["Guide note"], text)
 			end
 			GF.HoverIn()
 		end)
-		tip:SetScript("OnLeave", function() W.HideTooltip(tip) end)
+		tip:SetScript("OnLeave", function()
+			W.HideTooltip(tip)
+		end)
+		tip.Careful = false -- its caution strip, made when a note first needs them (GuideFrameLayout)
 		card.Tip = tip
 
 		-- "Then: Gazrog" on the left, "Person 2 of 8" on the right.

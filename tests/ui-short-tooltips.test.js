@@ -105,8 +105,9 @@ test('the guide window: every row on the card, the line of who comes next and th
 	const [out] = run(`
 		local function on(f) stub.RunScript(f, "OnEnter") local c = Polestar.Widgets.CardShown() stub.RunScript(f, "OnLeave") return c and c.title or false, Polestar.Widgets.CardShown() == nil end
 		local p = GF.parts
+		ns.Set("ui.notesOpen", false)
 		p.after.psNext = { name = "Senior Surveyor Fizzledowser", step = 29, title = "Hand in", place = { map = 37, x = 50.2, y = 27.5 } }
-		p.tip.psNote, p.tip.psLine = "Further south, the gear lies below ground.", nil
+		p.tip.psNote, p.tip.psLine = "Further south.\\nIt lies below ground.", nil
 		local out = {}
 		out.after, out.afterGone = on(p.after)
 		out.tip, out.tipGone = on(p.tip)
@@ -115,4 +116,60 @@ test('the guide window: every row on the card, the line of who comes next and th
 	`);
 	assert.deepEqual(out, { after: 'Senior Surveyor Fizzledowser', afterGone: true, tip: 'Guide note', tipGone: true, foot: out.foot, footGone: true });
 	assert.match(out.foot, /steps done$/);
+});
+
+test('a note is short under the step\'s title, its warning in a block; all of it is on its card', () => {
+	const [out, plain, open] = run(`
+		local note = "North along the coast from the port: the raiders (44-45) have dug in on the slopes. Watch for Gul'gash on these cliffs."
+		local real = ns.Engine.GetStepView
+		ns.Engine.GetStepView = function(...) local v = real(...) if v then v.note = note end return v end
+		local tip, person = GF.parts.tip, GF.parts.person
+		local function look()
+			local c = tip.Careful
+			local _, rel = tip:GetPoint(1)
+			return { text = tip.Text:GetText(), careful = c and c:IsShown() and c.Text:GetText() or nil, overGoals = rel == GF.parts.card, title = person:IsShown() }
+		end
+		GF.Update()
+		local before = look()
+		stub.RunScript(tip, "OnEnter")
+		local c = ns.Widgets.CardShown()
+		local card = c and { title = c.title, lines = {} }
+		for i, l in ipairs(c and c.lines or {}) do card.lines[i] = strip(l) end
+		tip:Click()
+		stub.RunScript(tip, "OnLeave")
+		emit({ before = before, card = card, after = look(), gone = ns.Widgets.CardShown() == nil })
+		note = "Further south, the gear lies at the mouth of a hive.\\nCareful: Many bugs patrol the tunnels. They hit hard."
+		GF.Update()
+		emit(look())
+		ns.Set("ui.notesOpen", true)
+		GF.Update()
+		emit(look())
+	`);
+	assert.deepEqual(out.before, { text: 'North along the coast from the port', careful: "Watch for Gul'gash on these cliffs.", overGoals: true, title: true });
+	assert.equal(out.card.title, 'Guide note');
+	assert.match(out.card.lines.join('\n'), /raiders \(44-45\) have dug in on the slopes\. Watch for/);
+	assert.deepEqual(out.after, out.before, 'nothing moves under the mouse or a click');
+	assert.equal(out.gone, true);
+	assert.equal(plain.careful, 'Careful: Many bugs patrol the tunnels.');
+	assert.equal(open.careful, 'Careful: Many bugs patrol the tunnels. They hit hard.');
+});
+
+test('one goal looks picked: the gold glyph is the arrow\'s row', () => {
+	const [out] = run(`
+		local shown = {}
+		for _, r in ipairs(GF.rows) do if r:IsShown() and type(r.psGoal) == "table" then shown[#shown + 1] = r end end
+		local a = ns.Theme and { ns.Theme.Color("accent") } or {}
+		local function gold(r) local x = { r.Icon:GetVertexColor() } return math.abs(x[1] - a[1]) < 0.01 and math.abs(x[3] - a[3]) < 0.01 end
+		local res = {}
+		for pick = 1, #shown do
+			for i, r in ipairs(shown) do r.psAimed, r.psArt = nil, nil r.psGoal.status = "active" GF.ShowMark(r, i == pick) end
+			GF.GoldFollowsArrow()
+			local n, at = 0, 0
+			for i, r in ipairs(shown) do if gold(r) then n, at = n + 1, i end end
+			res[pick] = { n = n, right = at == pick }
+		end
+		emit({ rows = #shown, res = res })
+	`);
+	assert.ok(out.rows >= 1);
+	for (const r of out.res) assert.deepEqual(r, { n: 1, right: true });
 });
