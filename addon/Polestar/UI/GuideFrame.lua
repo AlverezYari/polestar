@@ -891,7 +891,8 @@ GF.Part(function(GF)
 			end, tooltipAnchor())
 			return
 		end
-		if #lines == 0 then return end
+		-- Nothing to add to the row (the short form's gap alone is nothing): no tooltip that repeats it.
+		if #lines == 0 or (#lines == 1 and type(lines[1]) == "table" and lines[1].gap) then return end
 		W.Tooltip(row, tooltipAnchor(), goal.text or "", lines)
 	end
 
